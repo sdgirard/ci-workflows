@@ -42,6 +42,14 @@ on:
         description: If no <prefix>-X.Y.* tag exists, continue from an unprefixed X.Y.* tag instead of starting at .0
         type: boolean
         default: false
+      version:
+        description: Publish this exact version (X.Y.Z) instead of deriving one from version-file and tags. For a second image that shares a release.
+        type: string
+        default: ''
+      create-tag:
+        description: Push the git tag after the image. Set false on every image of a shared release except the last.
+        type: boolean
+        default: true
     secrets:
       HARBOR_ROBOT_USERNAME:
         required: true
@@ -52,7 +60,7 @@ on:
         description: Published image version (X.Y.Z)
         value: ${{ jobs.build-and-push.outputs.version }}
       git_tag:
-        description: Git tag pushed for this release (<prefix>-X.Y.Z)
+        description: Git tag for this release (<prefix>-X.Y.Z); only pushed when create-tag is true
         value: ${{ jobs.build-and-push.outputs.git_tag }}
 
 jobs:
@@ -72,7 +80,7 @@ jobs:
       IMAGE_REF: ${{ inputs.harbor-registry }}/${{ inputs.harbor-project }}/${{ inputs.image }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0 # full history + tags to find the latest version
 
@@ -82,8 +90,29 @@ jobs:
           PREFIX: ${{ inputs.version-prefix }}
           VERSION_FILE: ${{ inputs.version-file }}
           LEGACY: ${{ inputs.legacy-unprefixed-tags }}
+          VERSION_INPUT: ${{ inputs.version }}
         run: |
           set -eu
+          # Shared release: an earlier job already chose the version.
+          if [ -n "$VERSION_INPUT" ]; then
+            if ! echo "$VERSION_INPUT" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "::error::version must be 'X.Y.Z' (e.g. 0.1.5), got '$VERSION_INPUT'"
+              exit 1
+            fi
+            # Stop before overwriting the images of a finished release.
+            if [ -n "$(git tag -l "${PREFIX}-${VERSION_INPUT}")" ]; then
+              echo "::error::${PREFIX}-${VERSION_INPUT} is already released"
+              exit 1
+            fi
+            {
+              echo "version=$VERSION_INPUT"
+              echo "git_tag=${PREFIX}-${VERSION_INPUT}"
+              echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            } >> "$GITHUB_OUTPUT"
+            echo "### ${IMAGE_REF}:${VERSION_INPUT} (shared version)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
           if [ ! -f "$VERSION_FILE" ]; then
             echo "::error::$VERSION_FILE not found; add one containing Major.Minor, e.g. 0.1"
             exit 1
@@ -153,6 +182,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ inputs.image }}
 
       - name: Create and push git tag
+        if: inputs.create-tag
         env:
           GIT_TAG: ${{ steps.version.outputs.git_tag }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

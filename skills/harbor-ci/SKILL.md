@@ -56,7 +56,7 @@ Look these up in the repo before asking; ask only for what can't be inferred:
      test:
        runs-on: ubuntu-latest
        steps:
-         - uses: actions/checkout@v4
+         - uses: actions/checkout@v6
          # repo-specific setup, build, test, lint
 
      build-and-push:
@@ -76,6 +76,8 @@ Look these up in the repo before asking; ask only for what can't be inferred:
 
    Optional inputs: `dockerfile`, `context`, `platforms`, `build-args`, `version-file`,
    `legacy-unprefixed-tags` (only when migrating a repo that already has unprefixed `X.Y.N` tags).
+   For several images under one version, use `version` and `create-tag`; see "Several images, one
+   version" in the `ci-workflows` README.
    Remove any ghcr/Docker Hub login, `docker/metadata-action`, `packages: write`, and `v*` tag
    triggers left over from an older pipeline.
 4. **Deploy config**: point the Helm chart / manifests at
@@ -104,4 +106,5 @@ Look these up in the repo before asking; ask only for what can't be inferred:
 - A public repo can only call this workflow because `ci-workflows` is public. Keep secrets out of it.
 - The caller job must grant `contents: write`; a reusable workflow can't raise permissions above the caller's.
 - `secrets: inherit` also works but passes every secret; prefer the explicit two.
-- Bump `VERSION` by hand for a minor/major release; never create release tags manually.
+- Bump `VERSION` by hand for a minor/major release; never create release tags manually,
+  except to skip a number after a partly failed multi-image release (see the README).
